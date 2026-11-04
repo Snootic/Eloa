@@ -47,6 +47,9 @@ curl -X POST http://127.0.0.1:8082/v1/audio/speech \
 ```
 
 `provider` and `model` are optional and fall back to the engine defaults.
+`response_format` accepts `pcm16`, `opus_24k`, `opus_32k`, `mp3` (128 kbps
+`libmp3lame`) and `wav` (PCM16); MP3 and WAV stream at the model's own sample
+rate, while Opus is always 48 kHz.
 `options` carries provider-specific tuning; for Pocket TTS it accepts
 `temp`, `sampler_decode_steps`, `noise_clamp`, `eos_threshold`, `quantize`, and
 `config`. Deployment-wide provider options can be scoped with

@@ -1,4 +1,4 @@
-"""FFmpeg-backed Opus encoding shared by every provider."""
+"""FFmpeg-backed audio encoding shared by every provider."""
 
 import os
 import queue
@@ -10,29 +10,11 @@ from typing import BinaryIO
 from tts_core.audio import AudioChunk, AudioFormat, to_f32le
 
 
-def encode_opus(
-    chunks: Iterable[AudioChunk], sample_rate: int, audio_format: AudioFormat
-) -> Iterator[bytes]:
-    """Encode float32 mono chunks as Ogg Opus, streaming through ffmpeg."""
+def _output_args(audio_format: AudioFormat) -> list[str]:
+    """FFmpeg output options for one non-PCM wire format."""
     bitrate = audio_format.opus_bitrate
-    if bitrate is None:
-        raise ValueError(f"{audio_format} is not an Opus format")
-
-    process = subprocess.Popen(
-        [
-            "ffmpeg",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            # Input: mono float32 PCM received through stdin
-            "-f",
-            "f32le",
-            "-ar",
-            str(sample_rate),
-            "-ac",
-            "1",
-            "-i",
-            "pipe:0",
+    if bitrate is not None:
+        return [
             # Output: voice-tuned Opus in an Ogg stream
             "-c:a",
             "libopus",
@@ -49,6 +31,36 @@ def encode_opus(
             "-f",
             "ogg",
             "pipe:1",
+        ]
+    match audio_format:
+        case AudioFormat.MP3:
+            return ["-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3", "pipe:1"]
+        case AudioFormat.WAV:
+            return ["-c:a", "pcm_s16le", "-f", "wav", "pipe:1"]
+        case _:
+            raise ValueError(f"{audio_format} is not an encoded audio format")
+
+
+def encode_audio(
+    chunks: Iterable[AudioChunk], sample_rate: int, audio_format: AudioFormat
+) -> Iterator[bytes]:
+    """Encode float32 mono chunks as Opus, MP3 or WAV, streaming through ffmpeg."""
+    process = subprocess.Popen(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            # Input: mono float32 PCM received through stdin
+            "-f",
+            "f32le",
+            "-ar",
+            str(sample_rate),
+            "-ac",
+            "1",
+            "-i",
+            "pipe:0",
+            *_output_args(audio_format),
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -86,4 +98,4 @@ def encode_opus(
         raise writer_errors.get()
     if process.wait() != 0:
         error = stderr.read().decode(errors="replace").strip()
-        raise RuntimeError(f"Opus encoding failed: {error}")
+        raise RuntimeError(f"Audio encoding failed: {error}")

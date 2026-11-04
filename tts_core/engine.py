@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from tts_core.audio import OPUS_SAMPLE_RATE, AudioFormat, to_pcm16
-from tts_core.encoding import encode_opus
+from tts_core.encoding import encode_audio
 from tts_core.provider import SynthesisModel, TTSProvider, VoiceState
 from tts_core.registry import ProviderRegistry, default_registry
 
@@ -476,9 +476,9 @@ class TTSEngine:
             )
             voice_state = self._activate_voice(active, voice)
             sample_rate = (
-                active.synthesis.sample_rate
-                if audio_format is AudioFormat.PCM16
-                else OPUS_SAMPLE_RATE
+                OPUS_SAMPLE_RATE
+                if audio_format.opus_bitrate is not None
+                else active.synthesis.sample_rate
             )
             self._acquire(active.key)
             lease = _ModelLease(self, active.key)
@@ -530,7 +530,7 @@ class TTSEngine:
         audio = model.synthesize(voice, text, options=options)
         if audio_format is AudioFormat.PCM16:
             return (to_pcm16(chunk) for chunk in audio)
-        return encode_opus(audio, model.sample_rate, audio_format)
+        return encode_audio(audio, model.sample_rate, audio_format)
 
     def _active_snapshot(
         self,
@@ -581,7 +581,7 @@ class TTSEngine:
                 audio = model.synthesize_all(voice, text, options=options)
             if audio_format is AudioFormat.PCM16:
                 return to_pcm16(audio)
-            return b"".join(encode_opus([audio], model.sample_rate, audio_format))
+            return b"".join(encode_audio([audio], model.sample_rate, audio_format))
         finally:
             lease.release()
 

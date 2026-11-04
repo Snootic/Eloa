@@ -15,10 +15,12 @@ class AudioFormat(StrEnum):
     PCM16 = "pcm16"
     OPUS_24K = "opus_24k"
     OPUS_32K = "opus_32k"
+    MP3 = "mp3"
+    WAV = "wav"
 
     @property
     def opus_bitrate(self) -> str | None:
-        """Target bitrate for Opus formats, or ``None`` for raw PCM."""
+        """Target bitrate for Opus formats, or ``None`` for every other format."""
         match self:
             case AudioFormat.OPUS_24K:
                 return "24k"
@@ -32,6 +34,8 @@ MEDIA_TYPES: dict[AudioFormat, str] = {
     AudioFormat.PCM16: "application/octet-stream",
     AudioFormat.OPUS_24K: "audio/ogg; codecs=opus",
     AudioFormat.OPUS_32K: "audio/ogg; codecs=opus",
+    AudioFormat.MP3: "audio/mpeg",
+    AudioFormat.WAV: "audio/wav",
 }
 
 
