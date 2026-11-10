@@ -3,6 +3,7 @@
 import json
 import logging
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -35,20 +36,50 @@ class SpeechStream:
     cancel: Callable[[], None] | None = field(
         default=None, repr=False, compare=False
     )
+    stop_encoder: Callable[[], None] | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def close(self) -> None:
-        """Cancel an unfinished generation and release its model lease."""
+        """Cancel an unfinished generation and release its model lease.
+
+        Order matters: signalling cancellation first lets the provider stop
+        its encoder, closing the generator unwinds the encoder's ``finally``
+        blocks (ffmpeg termination, writer join, generation lock), and only
+        then is the model lease released. Releasing first would allow the
+        model to be destroyed while its worker still runs.
+        """
+        if self.stop_encoder is not None:
+            self.stop_encoder()
         if self.cancel is not None:
             self.cancel()
+        close = getattr(self.chunks, "close", None)
+        if not callable(close):
+            if self.release is not None:
+                self.release()
+            return
+        try:
+            close()
+        except (RuntimeError, ValueError):
+            # The generator is executing in a worker thread. Retry off-thread
+            # until it suspends, otherwise the encoder (and its lock) would
+            # stay alive forever because nobody pulls it again.
+            threading.Thread(
+                target=self._close_and_release, args=(close,), daemon=True
+            ).start()
+            return
         if self.release is not None:
             self.release()
-        close = getattr(self.chunks, "close", None)
-        if callable(close):
+
+    def _close_and_release(self, close: Callable[[], None]) -> None:
+        for _ in range(200):
             try:
                 close()
+                break
             except (RuntimeError, ValueError):
-                # The generator may be executing in a to_thread worker.
-                pass
+                time.sleep(0.05)
+        if self.release is not None:
+            self.release()
 
 
 class _ModelLease:
@@ -482,6 +513,7 @@ class TTSEngine:
             )
             self._acquire(active.key)
             lease = _ModelLease(self, active.key)
+            stop_encoder = threading.Event()
             try:
                 chunks = self._encode(
                     active.synthesis,
@@ -489,6 +521,7 @@ class TTSEngine:
                     text,
                     audio_format,
                     active.options,
+                    stop_encoder,
                 )
             except Exception:
                 lease.release()
@@ -505,6 +538,7 @@ class TTSEngine:
                 model=active.model_name,
                 release=lease.release,
                 cancel=active.synthesis.cancel,
+                stop_encoder=stop_encoder.set,
             )
 
     def _serialized(
@@ -526,11 +560,12 @@ class TTSEngine:
         text: str,
         audio_format: AudioFormat,
         options: Mapping[str, Any],
+        stop: threading.Event | None = None,
     ) -> Iterator[bytes]:
         audio = model.synthesize(voice, text, options=options)
         if audio_format is AudioFormat.PCM16:
             return (to_pcm16(chunk) for chunk in audio)
-        return encode_audio(audio, model.sample_rate, audio_format)
+        return encode_audio(audio, model.sample_rate, audio_format, stop)
 
     def _active_snapshot(
         self,

@@ -1,33 +1,14 @@
 import asyncio
-from collections.abc import Iterator
 
 import auth
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from server.routes.schema import SpeechRequest
+from server.streaming import close_stream, next_chunk
 from tts_core.engine import TTSEngine
 
 router = APIRouter()
-
-_END = object()
-
-
-def next_chunk(chunks: Iterator[bytes]):
-    return next(chunks, _END)
-
-
-def close_stream(stream) -> None:
-    """Release a provider stream/lock if the WebSocket goes away."""
-    close = getattr(stream, "close", None)
-    if not callable(close):
-        close = getattr(stream.chunks, "close", None)
-    if callable(close):
-        try:
-            close()
-        except (RuntimeError, ValueError):
-            # The generator may currently be executing in the to_thread call.
-            pass
 
 
 @router.websocket("/v1/audio/speech/stream")

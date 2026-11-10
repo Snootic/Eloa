@@ -2,6 +2,7 @@
 
 import os
 import queue
+import select
 import subprocess
 import threading
 from collections.abc import Iterable, Iterator
@@ -42,9 +43,17 @@ def _output_args(audio_format: AudioFormat) -> list[str]:
 
 
 def encode_audio(
-    chunks: Iterable[AudioChunk], sample_rate: int, audio_format: AudioFormat
+    chunks: Iterable[AudioChunk],
+    sample_rate: int,
+    audio_format: AudioFormat,
+    stop: threading.Event | None = None,
 ) -> Iterator[bytes]:
-    """Encode float32 mono chunks as Opus, MP3 or WAV, streaming through ffmpeg."""
+    """Encode float32 mono chunks as Opus, MP3 or WAV, streaming through ffmpeg.
+
+    ``stop`` lets a caller that abandoned the response interrupt the blocking
+    read loop; without it a stalled consumer would keep ffmpeg and the
+    generation lock alive forever.
+    """
     process = subprocess.Popen(
         [
             "ffmpeg",
@@ -87,12 +96,37 @@ def encode_audio(
     writer = threading.Thread(target=write_audio, args=(stdin,), daemon=True)
     writer.start()
     try:
-        while encoded_chunk := os.read(stdout.fileno(), 4096):
+        while True:
+            if stop is not None and stop.is_set():
+                break
+            ready, _, _ = select.select([stdout], [], [], 0.2)
+            if not ready:
+                continue
+            encoded_chunk = os.read(stdout.fileno(), 4096)
+            if not encoded_chunk:
+                break
             yield encoded_chunk
     finally:
         if process.poll() is None:
             process.terminate()
-        writer.join()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=2)
+        else:
+            process.wait()
+        try:
+            stdout.close()
+        except OSError:
+            pass
+        writer.join(timeout=5)
+        if writer.is_alive():
+            # The encoder is gone; drop the pipe so a stuck write fails fast.
+            try:
+                stdin.close()
+            except OSError:
+                pass
 
     if not writer_errors.empty():
         raise writer_errors.get()

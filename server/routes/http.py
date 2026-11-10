@@ -8,6 +8,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 from server.routes.schema import SpeechRequest
+from server.streaming import stream_chunks
 from tts_core.audio import MEDIA_TYPES
 from tts_core.engine import TTSEngine
 
@@ -42,7 +43,7 @@ def speech(body: SpeechRequest, request: Request):
     )
 
     return StreamingResponse(
-        stream.chunks,
+        stream_chunks(stream),
         media_type=MEDIA_TYPES[body.response_format],
         headers={
             "X-Sample-Rate": str(stream.sample_rate),
