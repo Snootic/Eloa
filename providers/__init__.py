@@ -27,6 +27,7 @@ _BUILTINS = (
     ("providers.fish_s1_mini", "FishS1MiniProvider"),
     ("providers.pocket_tts", "PocketTTSProvider"),
     ("providers.kokoro", "KokoroProvider"),
+    ("providers.tiny_voca", "TinyVocaProvider"),
     ("providers.chatterbox", "ChatterboxProvider"),
     ("providers.f5_tts", "F5TTSProvider"),
 )

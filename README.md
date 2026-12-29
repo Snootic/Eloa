@@ -17,6 +17,7 @@ tts_core/              provider-agnostic core
 providers/             officially supported providers
   pocket_tts.py        Pocket TTS adapter
   kokoro.py            Kokoro-82M, CPU-first with built-in voices
+  tiny_voca.py         tiny-voca 4.5M ONNX TTS (CPU, two built-in voices)
   neutts.py            NeuTTS Air/Nano (optional neutts package)
   qwen3_tts.py         Qwen3-TTS via qwentts.cpp (Vulkan/CUDA/CPU)
   qwen3_native.py      ctypes binding to the shared qwentts.cpp C ABI
@@ -310,6 +311,37 @@ Chinese. The provider creates the matching G2P pipeline per voice, so no
 
 Measured here: **3.2–3.5× realtime on CPU with 4 threads** (3.3 s audio in
 ~1 s), including Portuguese. `GET /v1/audio/providers` lists all 54 voices.
+
+## tiny-voca (CPU)
+
+`provider: "tiny-voca"`, `model: "tiny-voca"`. [tiny-voca](https://huggingface.co/n4ze3m/tiny-voca)
+is a 4.5M-parameter, Apache-2.0, American English model with two built-in
+voices, `F2` (female, default) and `M2` (male), at 24 kHz. Text is phonemized
+with [dizione](https://github.com/n4ze3m/dizione) and synthesized by an ONNX
+graph on CPU. Install:
+
+```sh
+uv sync --extra tiny-voca
+```
+
+The ONNX graph, `config.json`, and phonemizer data (~27 MB) are downloaded
+from the Hugging Face repo on first load.
+
+```sh
+curl -X POST http://127.0.0.1:8082/v1/audio/speech \
+  -H 'Content-Type: application/json' \
+  -d '{"provider": "tiny-voca", "voice": "M2", "input": "Hello from tiny voca.", "response_format": "opus_24k"}' \
+  --output tiny-voca.ogg
+```
+
+Options: `speed` (0.25–4, default 1), `pitch_shift` (added to log F0; 0.058 is
+about one semitone), `pitch_range` (scales pitch movement, default 1),
+`threads` (ONNX intra-op threads), `repo_id`, and `model_dir` (use a local
+copy of the repo instead of downloading). The graph reads one utterance per
+call, so input is split at sentence ends and each sentence is streamed as it is
+generated. English only, no voice cloning.
+
+Measured here: **~60× realtime on CPU** (11 s of audio per ~0.19 s).
 
 ## NeuTTS Air / Nano
 

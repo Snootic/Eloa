@@ -24,6 +24,10 @@ dependencies = [
 openvino = ["openvino>=2026.0"]
 chatterbox-onnx = ["openvino>=2026.0", "transformers>=4.40"]
 kokoro = ["kokoro>=0.9.4"]
+tiny-voca = [
+    "onnxruntime>=1.20",
+    "dizione @ git+https://github.com/n4ze3m/dizione",
+]
 
 [project.entry-points."tts_core.providers"]
 fish-s1-mini = "providers.fish_s1_mini:FishS1MiniProvider"
